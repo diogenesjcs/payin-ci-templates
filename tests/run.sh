@@ -68,6 +68,20 @@ version "incompatível no corpo" "VERSION=2.0.0 RELEASE=new" v1.2.3 "fix: a
 BREAKING CHANGE: muda o contrato"
 version "incompatível em 0.x" "VERSION=0.3.0 RELEASE=new" v0.2.5 "feat!: a"
 version "docs não gera versão" "VERSION=1.2.3 RELEASE=none" v1.2.3 "docs: a" "chore: b"
+# Dois merges sem tag entre eles: números diferentes, na ordem da main.
+merges() { # <assunto de cada branch>
+  rm -rf "$tmp/m"; mkdir -p "$tmp/m"; cd "$tmp/m" || exit 1; git init -q -b main .; git commit -qm "chore: início" --allow-empty
+  local i=0 s
+  for s in "$@"; do i=$((i + 1)); git checkout -q -b "b$i"; git commit -qm "$s" --allow-empty
+    git checkout -q main; git merge -q --no-ff -m "Merge branch 'b$i' into 'main'" "b$i"; done
+}
+at() { git checkout -q "$1"; bash "$root/scripts/version.sh" | paste -sd' '; }
+merges "feat: a" "feat: b" "docs: c"
+out="$(at main~2) | $(at main~1) | $(at main)"; want="VERSION=0.1.0 RELEASE=new | VERSION=0.2.0 RELEASE=new | VERSION=0.2.1 RELEASE=new"
+result "versão: merges simultâneos não repetem número" 0 "$([ "$out" = "$want" ] && echo 0 || echo 1)" "$out" "$want"
+git tag v0.1.0 main~2; out="$(at main~1)"
+result "versão: não muda quando a tag anterior chega" 0 "$([ "$out" = "VERSION=0.2.0 RELEASE=new" ] && echo 0 || echo 1)" "$out" "0.2.0"
+cd "$tmp/v" || exit 1
 git tag v9.0.0; out="$(bash "$root/scripts/version.sh" | paste -sd' ')"
 result "versão: commit já etiquetado" 0 "$([ "$out" = "VERSION=9.0.0 RELEASE=existing" ] && echo 0 || echo 1)" "$out" "RELEASE=existing"
 

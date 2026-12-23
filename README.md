@@ -5,7 +5,7 @@ Pipelines compartilhados da plataforma payin (ADRs 0024, 0027, 0029 e 0034), usa
 ```yaml
 include:
   - project: payin/platform/ci-templates
-    ref: v1.0.2
+    ref: v1.0.4
     file: /templates/kotlin-service.yml
 ```
 
