@@ -1,0 +1,31 @@
+# Peças comuns. Não inclua direto: os outros templates incluem.
+variables:
+  PAYIN_CI_REF: v1.0.0
+  PAYIN_ALPINE: alpine:3.25.1
+
+# Pipeline só em MR e na main.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+stages: [check, test, package, release, dev, hml]
+
+# Scripts deste repositório na mesma versão do template, em $PAYIN_CI_DIR.
+.payin-scripts:
+  script:
+    - export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"
+    - |
+      if [ -z "${PAYIN_CI_DIR:-}" ]; then
+        export PAYIN_CI_DIR=/tmp/payin-ci
+        git -c advice.detachedHead=false clone -q --depth 1 --branch "$PAYIN_CI_REF" \
+          "https://gitlab-ci-token:$CI_JOB_TOKEN@$CI_SERVER_HOST/payin/platform/ci-templates.git" "$PAYIN_CI_DIR"
+      fi
+    - . "$PAYIN_CI_DIR/scripts/ca.sh"
+
+.payin-shell:
+  image: $PAYIN_ALPINE
+  variables: {GIT_DEPTH: "0"}
+  before_script:
+    - apk add -q --no-cache bash curl git jq
+    - !reference [.payin-scripts, script]
