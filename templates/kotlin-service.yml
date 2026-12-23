@@ -1,7 +1,7 @@
 # Pipeline de um serviço Kotlin (spec 007). Uso no .gitlab-ci.yml do serviço:
 #   include:
 #     - project: payin/platform/ci-templates
-#       ref: v1.0.1
+#       ref: v1.0.2
 #       file: /templates/kotlin-service.yml
 include:
   - local: /templates/kotlin.yml

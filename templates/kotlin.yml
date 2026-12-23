@@ -84,7 +84,8 @@ dependencies-scan:
   needs: [test]
   cache: {key: trivy, paths: [.trivy]}
   script:
-    - trivy sbom --cache-dir .trivy --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 build/reports/cyclonedx/bom.json
+    # O Spring Boot troca o nome do arquivo (application.cdx.json); a biblioteca fica com bom.json.
+    - trivy sbom --cache-dir .trivy --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 build/reports/cyclonedx/*.json
 
 # Ligam quando os servidores subirem (F4).
 sonar:
