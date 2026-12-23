@@ -17,6 +17,10 @@ include:
     policy: pull
   before_script:
     - !reference [.payin-scripts, script]
+    # Memória definida pela plataforma: vence o gradle.properties do projeto, e o compilador do Kotlin roda no
+    # processo do Gradle. Com o daemon à parte, o job passa de 3 GiB.
+    - mkdir -p "$GRADLE_USER_HOME"
+    - printf 'org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=768m\nkotlin.compiler.execution.strategy=in-process\n' > "$GRADLE_USER_HOME/gradle.properties"
 
 lint:
   extends: .kotlin

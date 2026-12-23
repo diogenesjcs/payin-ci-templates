@@ -1,6 +1,6 @@
 # Peças comuns. Não inclua direto: os outros templates incluem.
 variables:
-  PAYIN_CI_REF: v1.0.0
+  PAYIN_CI_REF: v1.0.1
   PAYIN_ALPINE: alpine:3.25.1
 
 # Pipeline só em MR e na main.
