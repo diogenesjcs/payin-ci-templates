@@ -1,0 +1,114 @@
+# Verificação de projetos Kotlin, comum a serviços e bibliotecas (ADRs 0020, 0024, 0026).
+include:
+  - local: /templates/spec-check.yml
+
+.kotlin:
+  # Construída sobre a eclipse-temurin do mise.toml (ADR-0038), com o Gradle do wrapper.
+  image: gradle:9.9.4-jdk25-noble
+  variables:
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+    GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false
+    KUBERNETES_CPU_LIMIT: "4"
+    KUBERNETES_MEMORY_REQUEST: 1Gi
+    KUBERNETES_MEMORY_LIMIT: 3Gi
+  cache:
+    key: gradle-v1
+    paths: [.gradle-home/caches/modules-2, .gradle-home/caches/jars-9]
+    policy: pull
+  before_script:
+    - !reference [.payin-scripts, script]
+
+lint:
+  extends: .kotlin
+  stage: check
+  needs: []
+  script:
+    - gradle --console=plain ktlintCheck detekt
+
+test:
+  extends: .kotlin
+  stage: check
+  needs: []
+  # Único job que grava o cache: os outros só leem.
+  cache:
+    key: gradle-v1
+    paths: [.gradle-home/caches/modules-2, .gradle-home/caches/jars-9]
+    policy: pull-push
+  script:
+    - gradle --console=plain test cyclonedxBom
+  artifacts:
+    when: always
+    reports:
+      junit: "**/build/test-results/test/*.xml"
+    paths: [build/reports/cyclonedx]
+    expire_in: 7 days
+
+integration-test:
+  extends: .kotlin
+  stage: check
+  needs: []
+  tags: [integration]
+  services:
+    - name: docker:29.10.2-dind
+      alias: docker
+      variables: {DOCKER_TLS_CERTDIR: ""}
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    TESTCONTAINERS_RYUK_DISABLED: "true"
+    KUBERNETES_MEMORY_LIMIT: 2Gi
+  script:
+    - for i in $(seq 60); do curl -sf http://docker:2375/_ping >/dev/null && break; sleep 1; done
+    - gradle --console=plain integrationTest
+  artifacts:
+    when: always
+    reports:
+      junit: "**/build/test-results/integrationTest/*.xml"
+
+semgrep:
+  image: semgrep/semgrep:1.190.0
+  stage: check
+  needs: []
+  script:
+    - semgrep scan --metrics=off --error --severity ERROR --config p/kotlin --config p/java --gitlab-sast-output semgrep.json .
+  artifacts:
+    when: always
+    paths: [semgrep.json]
+
+dependencies-scan:
+  image: {name: "aquasec/trivy:0.77.0", entrypoint: [""]}
+  stage: test
+  needs: [test]
+  cache: {key: trivy, paths: [.trivy]}
+  script:
+    - trivy sbom --cache-dir .trivy --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 build/reports/cyclonedx/bom.json
+
+# Ligam quando os servidores subirem (F4).
+sonar:
+  extends: .kotlin
+  stage: test
+  needs: [test]
+  rules:
+    - if: $SONAR_HOST_URL && $SONAR_TOKEN
+  script:
+    - gradle --console=plain sonar -Dsonar.qualitygate.wait=true
+
+pact:
+  extends: .kotlin
+  stage: test
+  needs: [test]
+  rules:
+    - if: $PACT_BROKER_BASE_URL
+  script:
+    - gradle --console=plain pactPublish canIDeploy
+
+version:
+  extends: .payin-shell
+  stage: check
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - git fetch -q --tags
+    - '"$PAYIN_CI_DIR/scripts/version.sh" | tee version.env'
+  artifacts:
+    reports: {dotenv: version.env}

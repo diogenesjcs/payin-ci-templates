@@ -1,0 +1,25 @@
+# Pipeline de uma biblioteca Kotlin: publica no Package Registry do próprio projeto.
+include:
+  - local: /templates/kotlin.yml
+
+publish:
+  extends: .kotlin
+  stage: release
+  needs: [version, lint, test, integration-test, semgrep, dependencies-scan, gitleaks]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables: {GIT_DEPTH: "0"}
+  script:
+    - if [ "$RELEASE" = none ]; then echo "sem versão nova"; exit 0; fi
+    - gradle --console=plain publish -Pversion="$VERSION"
+
+release:
+  extends: .payin-shell
+  stage: release
+  needs: [version, publish]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - if [ "$RELEASE" = none ]; then echo "sem versão nova"; exit 0; fi
+    - git fetch -q --tags
+    - '"$PAYIN_CI_DIR/scripts/release.sh" "$VERSION"'

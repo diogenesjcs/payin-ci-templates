@@ -1,0 +1,44 @@
+# spec-check, lint de Markdown e segredos (ADR-0024, ADR-0034).
+spec:
+  inputs:
+    speckit_version: {default: "1.5.1"}
+    preset_version: {default: "1.0.0"}
+---
+include:
+  - local: /templates/base.yml
+
+spec-check:
+  extends: .payin-shell
+  stage: check
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    SC_SPECKIT: $[[ inputs.speckit_version ]]
+    SC_PRESET: $[[ inputs.preset_version ]]
+  script:
+    - |
+      SC_BRANCH="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" SC_BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
+      SC_LABELS="${CI_MERGE_REQUEST_LABELS:-}" SC_DESCRIPTION="${CI_MERGE_REQUEST_DESCRIPTION:-}" \
+        "$PAYIN_CI_DIR/scripts/spec-check.sh"
+
+markdown-lint:
+  image: {name: "davidanson/markdownlint-cli2:v0.25.0", entrypoint: [""]}
+  stage: check
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - |
+      cat > /tmp/.markdownlint-cli2.jsonc <<'JSON'
+      {"config": {"default": true, "MD013": false, "MD024": {"siblings_only": true}, "MD033": false, "MD036": false, "MD041": false, "MD060": false}}
+      JSON
+    - markdownlint-cli2 --config /tmp/.markdownlint-cli2.jsonc "README.md" "docs/**/*.md" "specs/**/*.md"
+
+gitleaks:
+  image: {name: "zricethezav/gitleaks:v8.30.1", entrypoint: [""]}
+  stage: check
+  needs: []
+  variables: {GIT_DEPTH: "0"}
+  script:
+    - gitleaks git . --no-banner --redact --log-opts="${CI_MERGE_REQUEST_DIFF_BASE_SHA:+$CI_MERGE_REQUEST_DIFF_BASE_SHA..}HEAD"

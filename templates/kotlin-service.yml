@@ -1,0 +1,78 @@
+# Pipeline de um serviço Kotlin (spec 007). Uso no .gitlab-ci.yml do serviço:
+#   include:
+#     - project: payin/platform/ci-templates
+#       ref: v1.0.0
+#       file: /templates/kotlin-service.yml
+include:
+  - local: /templates/kotlin.yml
+
+variables:
+  SERVICE: $CI_PROJECT_NAME
+  IMAGE: $CI_REGISTRY_IMAGE
+
+# Os jobs de entrega saem sem fazer nada quando os commits não geram versão (docs, chore).
+.release-only:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - if [ "$RELEASE" = none ]; then echo "sem versão nova"; exit 0; fi
+
+build-image:
+  extends: [.kotlin, .release-only]
+  stage: package
+  needs: [version, lint, test, integration-test, semgrep, dependencies-scan, gitleaks]
+  script:
+    - !reference [.release-only, script]
+    - gradle --console=plain jib -Pversion="$VERSION" -Djib.to.image="$IMAGE" -Djib.to.tags="$VERSION,$CI_COMMIT_SHORT_SHA"
+      -Djib.to.auth.username="$CI_REGISTRY_USER" -Djib.to.auth.password="$CI_REGISTRY_PASSWORD"
+    - echo "DIGEST=$(cat build/jib-image.digest)" | tee image.env
+  artifacts:
+    reports: {dotenv: image.env}
+
+image-scan:
+  extends: .release-only
+  image: {name: "aquasec/trivy:0.77.0", entrypoint: [""]}
+  stage: package
+  needs: [version, build-image]
+  cache: {key: trivy, paths: [.trivy]}
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - !reference [.release-only, script]
+    - cat /etc/ssl/certs/ca-certificates.crt "$CI_SERVER_TLS_CA_FILE" > /tmp/ca.crt; export SSL_CERT_FILE=/tmp/ca.crt
+    - trivy image --cache-dir .trivy --image-src remote --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE@$DIGEST"
+
+release:
+  extends: [.payin-shell, .release-only]
+  stage: release
+  needs: [version, build-image, image-scan]
+  script:
+    - !reference [.release-only, script]
+    - git fetch -q --tags
+    - '"$PAYIN_CI_DIR/scripts/release.sh" "$VERSION"'
+
+deploy-dev:
+  extends: [.payin-shell, .release-only]
+  stage: dev
+  needs: [version, build-image, release]
+  resource_group: $SERVICE-dev
+  script:
+    - !reference [.release-only, script]
+    - '"$PAYIN_CI_DIR/scripts/gitops.sh" deploy dev'
+
+smoke-dev:
+  extends: [.payin-shell, .release-only]
+  stage: dev
+  needs: [version, deploy-dev]
+  script:
+    - !reference [.release-only, script]
+    - '"$PAYIN_CI_DIR/scripts/smoke.sh" dev'
+
+promote-hml:
+  extends: [.payin-shell, .release-only]
+  stage: hml
+  needs: [version, build-image, smoke-dev]
+  script:
+    - !reference [.release-only, script]
+    - '"$PAYIN_CI_DIR/scripts/gitops.sh" promote hml'
