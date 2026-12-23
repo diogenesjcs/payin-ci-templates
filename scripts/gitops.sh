@@ -29,6 +29,19 @@ if ! api GET "/repository/files/$(jq -rn --arg f "services/$SERVICE/$env/app.yam
   echo "✘ crie services/$SERVICE/$env no gitops"; exit 1
 fi
 
+# Pipeline antigo que termina depois não volta o ambiente (voltar é decisão de uma pessoa, no gitops).
+newer() { [ "$1" != "$VERSION" ] && [ "$(printf '%s\n%s\n' "$1" "$VERSION" | sort -V | tail -1)" = "$1" ]; }
+if live="$(api GET "/repository/files/$enc?ref=main")"; then
+  live="$(jq -r .content <<<"$live" | base64 -d | sed -nE 's/^  tag: "?([^"]+)"?$/\1/p')"
+  if [ -n "$live" ] && newer "$live"; then echo "✔ $env já está em $live, mais nova que $VERSION: nada a fazer"; exit 0; fi
+fi
+if [ "$mode" = promote ]; then
+  while read -r open; do
+    if newer "$open"; then echo "✔ já há promoção aberta para $open: nada a fazer"; exit 0; fi
+  done < <(api GET "/merge_requests?state=opened&per_page=100" \
+    | jq -r --arg p "deploy/$SERVICE-$env-" '.[].source_branch | select(startswith($p)) | ltrimstr($p)')
+fi
+
 for attempt in 1 2 3; do
   action=create
   if current="$(api GET "/repository/files/$enc?ref=main")"; then

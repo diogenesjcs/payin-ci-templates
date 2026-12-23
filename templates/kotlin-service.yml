@@ -1,7 +1,7 @@
 # Pipeline de um serviço Kotlin (spec 007). Uso no .gitlab-ci.yml do serviço:
 #   include:
 #     - project: payin/platform/ci-templates
-#       ref: v1.0.2
+#       ref: v1.0.4
 #       file: /templates/kotlin-service.yml
 include:
   - local: /templates/kotlin.yml
@@ -34,14 +34,15 @@ image-scan:
   image: {name: "aquasec/trivy:0.77.0", entrypoint: [""]}
   stage: package
   needs: [version, build-image]
-  cache: {key: trivy, paths: [.trivy]}
+  cache: {key: trivy, paths: [.trivy], policy: pull}
   variables:
     TRIVY_USERNAME: $CI_REGISTRY_USER
     TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
   script:
     - !reference [.release-only, script]
     - cat /etc/ssl/certs/ca-certificates.crt "$CI_SERVER_TLS_CA_FILE" > /tmp/ca.crt; export SSL_CERT_FILE=/tmp/ca.crt
-    - trivy image --cache-dir .trivy --image-src remote --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE@$DIGEST"
+    # Só o sistema da imagem base: os jars são os mesmos do SBOM, verificado em dependencies-scan.
+    - trivy image --cache-dir .trivy --image-src remote --pkg-types os --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE@$DIGEST"
 
 release:
   extends: [.payin-shell, .release-only]
